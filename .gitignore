@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.zcode/
+
+# Data & models (gitignored — large/local only)
+data/*
+!data/.gitkeep
+models/
+*.pt
+*.onnx
+*.pth
+
+# Generated media fixtures (regenerable via scripts)
+*.mp4
+*.png
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
