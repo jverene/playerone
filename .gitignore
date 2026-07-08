@@ -15,7 +15,7 @@ venv/
 # Data & models (gitignored — large/local only)
 data/*
 !data/.gitkeep
-models/
+/models/
 *.pt
 *.onnx
 *.pth
