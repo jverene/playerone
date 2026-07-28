@@ -1,27 +1,27 @@
-# BladeMatch 🏒
+# BladeMatch
 
-Upload any video of a hockey player and receive a 3D biomechanical similarity report against current NHL skaters. No specialized hardware — pure public video + 3D reconstruction.
+Upload a video of a hockey player and receive a 3D biomechanical similarity report against NHL skaters. The system uses public video and 3D reconstruction. No special hardware is required.
 
-> **Status:** Phase 0 (Proof of Concept) + Phase 1 architecture — see `PRD.md`.
+See `PRD.md` for the full specification.
 
 ## What runs today
 
-- **Rink detection + homography** (OpenCV, PRD §5.1) — HSV line detection, RANSAC fit to canonical NHL rink.
-- **Player detection & tracking** — YOLOv8 + ByteTrack (real, runs on Mac MPS) **or** mock.
-- **3D pose** — MediaPipe BlazePose (real, runs on Mac) **or** mock.
-- **3D reconstruction** — mock lifts pose to metric world space using the rink homography. **WHAM is a stub** (see below).
-- **Action segmentation** — heuristic classifier on 3D trajectories (PRD §5.3).
-- **Biomechanical features** — 20-dim skating + 15-dim shot, height-normalized (PRD §5.5).
-- **FAISS similarity** — cosine + softmax matching with position filtering (PRD §7).
-- **FastAPI** — `/analyze`, `/results`, `/players` (PRD §8).
-- **Streamlit UI** — upload, progress, donut + radar results dashboard (PRD §9).
-- **4 seeded NHL players**: Hughes, Makar, McDavid, Matthews.
+- Rink detection and homography (OpenCV, HSV line detection, RANSAC fit)
+- Player detection and tracking (YOLOv8 with ByteTrack, runs on Mac MPS)
+- 3D pose estimation (MediaPipe BlazePose, runs on Mac)
+- 3D reconstruction (mock implementation using rink homography)
+- Action segmentation from 3D trajectories
+- Biomechanical features (20-dim skating, 15-dim shot, height-normalized)
+- FAISS similarity search (cosine with softmax and position filtering)
+- FastAPI endpoints (`/analyze`, `/results`, `/players`)
+- Streamlit UI with upload, progress, and results dashboard
+- 4 seeded NHL players: Hughes, Makar, McDavid, Matthews
 
-All ML stages sit behind interfaces with mock implementations, so the **entire pipeline runs end-to-end without weights or a GPU** and is fully testable in CI.
+All ML stages use mock implementations by default. The pipeline runs end-to-end without model weights or a GPU.
 
 ## Setup
 
-Requires Python 3.11 (PRD §11). macOS Apple Silicon is the dev target; no NVIDIA GPU needed for the mock pipeline.
+Requires Python 3.11.
 
 ```bash
 python3.11 -m venv .venv
@@ -32,16 +32,20 @@ pip install -e ".[dev]"
 ## Run
 
 ```bash
-# Terminal 1 — backend (seeds DB + warms FAISS on startup)
+# Terminal 1 (backend)
 PYTHONPATH=backend uvicorn app.main:app --reload
 
-# Terminal 2 — UI
+# Terminal 2 (UI)
 streamlit run frontend/streamlit_app.py
 ```
 
-Open http://localhost:8501, upload a video (or use the test clip), enter player height/position, and click Analyze.
+Open http://localhost:8501. Upload a video, enter player height and position, then click Analyze.
 
-Generate a test clip: `python backend/fixtures/make_test_video.py`
+Generate a test clip:
+
+```bash
+python backend/fixtures/make_test_video.py
+```
 
 ## Test
 
@@ -49,39 +53,33 @@ Generate a test clip: `python backend/fixtures/make_test_video.py`
 PYTHONPATH=backend pytest backend/tests/
 ```
 
-30 tests cover rink geometry, homography, segmentation, features, similarity, API, and a full end-to-end pipeline run — all with mocked ML stages. Real YOLO + MediaPipe integration tests are skipped by default:
+30 tests cover rink geometry, homography, segmentation, features, similarity, API, and an end-to-end pipeline. All use mocked ML stages.
+
+Run integration tests with real models:
 
 ```bash
 BLADEMATCH_RUN_INTEGRATION=1 PYTHONPATH=backend pytest -m integration
 ```
 
-## Seed / batch
+## Seed data
 
 ```bash
-PYTHONPATH=backend python -m scripts.seed_players                    # 4 reference players
+PYTHONPATH=backend python -m scripts.seed_players
 PYTHONPATH=backend python -m scripts.scrape_youtube --first Quinn --last Hughes --max-clips 10
 PYTHONPATH=backend python -m scripts.batch_process --player-id quinn-hughes --clips data/videos/raw/quinn-hughes/
 ```
 
-## Switching in real ML
+## Use real ML stages
 
-Set environment variables (see `.env.example`):
+Set environment variables to switch from mock to real implementations.
 
-| Stage           | Env var                        | `mock` (default) | real            |
-|-----------------|--------------------------------|------------------|-----------------|
-| Detection       | `BLADEMATCH_DETECTOR`          | ✅               | `yolo`          |
-| Pose            | `BLADEMATCH_POSE`              | ✅               | `mediapipe`     |
-| Reconstruction  | `BLADEMATCH_RECONSTRUCTOR`     | ✅               | `wham` (GPU)    |
+| Stage | Variable | Mock | Real |
+|-------|----------|------|------|
+| Detection | `BLADEMATCH_DETECTOR` | `mock` | `yolo` |
+| Pose | `BLADEMATCH_POSE` | `mock` | `mediapipe` |
+| Reconstruction | `BLADEMATCH_RECONSTRUCTOR` | `mock` | `wham` (GPU) |
 
-### WHAM (the 3D reconstruction drop-in)
-
-`app/pipeline/reconstruction/wham.py` is the seam for real WHAM inference. It requires:
-- Ubuntu 20.04/22.04 + CUDA GPU (officially tested config)
-- SMPL body-model files (free registration at https://smpl.is.tue.mpg.de; set `SMPL_MODEL_DIR`)
-
-On this Mac it raises `NotImplementedError` by design — fail loud, not silent. To enable: run on a CUDA box with `BLADEMATCH_RECONSTRUCTOR=wham` and complete the `reconstruct()` method by wrapping the official `wham.api.WHAM` call. The orchestrator and feature extractors are unchanged.
-
-Reference: https://github.com/yohanshin/WHAM
+WHAM requires Ubuntu 20.04+ with a CUDA GPU and SMPL model files. On macOS, it raises `NotImplementedError`. Reference: https://github.com/yohanshin/WHAM
 
 ## Architecture
 
@@ -89,21 +87,15 @@ Reference: https://github.com/yohanshin/WHAM
 video -> rink homography -> detect -> pose -> reconstruct -> segment -> features -> FAISS match -> report
 ```
 
-Every stage is an interface (`PlayerDetector`, `PoseEstimator`, `PoseReconstructor`) with a mock + real implementation behind a factory. The orchestrator (`app/pipeline/orchestrator.py`) wires them; the FastAPI app exposes them; Streamlit consumes the API.
-
-See `PRD.md` for the full specification.
+Each stage is an interface (`PlayerDetector`, `PoseEstimator`, `PoseReconstructor`) with mock and real implementations behind a factory. The orchestrator at `app/pipeline/orchestrator.py` wires them together.
 
 ## Project layout
 
 ```
-backend/app/         FastAPI app, pipeline stages, similarity, db, workers
-backend/scripts/     seed, scrape, batch processing
-backend/tests/       unit + e2e tests
+backend/app/         FastAPI app, pipeline, similarity, database, workers
+backend/scripts/     Seed, scrape, batch processing
+backend/tests/       Unit and end-to-end tests
 frontend/            Streamlit UI
-fixtures/            synthetic rink image + test video generators
-data/                gitignored: videos, jobs, players, faiss (created on run)
+fixtures/            Synthetic rink image and test video generators
+data/                Videos, jobs, players, FAISS index (gitignored)
 ```
-
-## Non-goals this pass
-
-Real WHAM inference, shot-mechanics UI wiring, 800-player DB, React/Three.js, jersey OCR / face / audio verification, LiveBarn, mobile, wearables. See `PRD.md` §10 for the phase roadmap.
